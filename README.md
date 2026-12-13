@@ -1,40 +1,102 @@
 # Cutefish Spotlight
 
-Pesquisa aplicativos, ajustes e arquivos no Cutefish. Também resolve contas e conversões de unidades.
+Search applications, settings and files on Cutefish. Type a sum and it answers. Type a unit conversion and it answers that too. Type a site and it opens in the browser.
 
-O Spotlight fica na barra de menus. Super+Espaço abre e fecha o painel quando a sessão oferece o serviço `org.cutefish.Shortcuts1`. Sem esse serviço, o ícone da barra continua abrindo o painel. A primeira execução entra na barra e fica oculta; `--toggle`, um segundo lançamento ou o atalho mostram o painel.
+The panel is a frosted card, centered on the screen. A click on the menu-bar icon opens and closes it. The first launch stays hidden and adds itself to the menu bar. After that, `--toggle` or a second launch shows the panel.
 
-Não substitui o compositor. Instala ao lado do Cutefish que já está na máquina.
+Super+Space does the same thing when the session offers `org.cutefish.Shortcuts1` and that combination is free. The binding is a custom shortcut named Spotlight. Change or remove it in Settings, under Shortcuts, in Custom Shortcuts. Without the shortcuts service, the menu-bar icon still opens the panel.
 
-## Debian
+This package sits next to the Cutefish you already have. It does not replace the compositor.
 
-Pacote para o Cutefish oficial (Debian):
+## Search
 
-```sh
-sudo apt install ./cutefish-spotlight_1.0.0_amd64.deb
+- Applications from the menu, and `.app` bundles in `~/Applications` and `/Applications`
+- Cutefish settings pages, opened with `cutefish-settings -m`
+- Files in your home directory, by name, four levels deep, up to 20,000 names
+
+An empty field lists the first applications. Arrow keys move the selection. Enter opens the selected row. Escape closes the panel.
+
+## Calculator
+
+The calculator is already in the panel. Type an expression and the answer is the first row. Enter copies it and closes the panel.
+
+```
+2+2
+6*7
+6×7
+(2+3)*4
+2^3
+2,5*2
 ```
 
-O pacote pede `cutefish-toolkit`, `cutefish-settings` e `xdg-utils`.
+It accepts `+`, `-`, `*`, `/`, `%`, `^`, parentheses, decimals, a comma as the decimal mark, and the signs `×` and `÷`.
 
-## Arch Linux
+## Unit conversion
 
-Pacote para o Cutefish em Arch Linux:
+Write the value, the unit, `to` (or `in`, `em`, `para`), and the target unit.
 
-```sh
-sudo pacman -U cutefish-spotlight-1.0.0-1-x86_64.pkg.tar.zst
+```
+100 c to f
+10 km to mi
+5 kg to lb
+1 gb to mb
 ```
 
-O pacote pede `xdg-utils`. O toolkit e o `cutefish-settings` precisam já estar em `/usr`, como nesta instalação Arch do Cutefish, em que esses dois foram compilados do código e não entram como pacotes do pacman. O `arch/PKGBUILD` gera o mesmo programa a partir da tag `v1.0.0`.
+Temperature covers C, F and K. Length covers mm, cm, m, km, in, ft, yd and mi. Mass covers g, kg, oz and lb. Data uses powers of 1024: KB, MB, GB and TB. Enter copies the result.
 
-## O que entra na pesquisa
+## Web
 
-- Aplicativos do menu, e pacotes `.app` em `~/Applications` e `/Applications`
-- Ajustes do Cutefish, abertos com `cutefish-settings -m`
-- Arquivos da pasta pessoal, até quatro níveis e 20 mil nomes
-- Contas (`2+2`, `6×7`, `2,5*2`) e conversões (`10 km em mi`, `100 c to f`, `1 gb to mb`)
+A site is the first row. Enter opens it in the default browser.
 
-Enter abre o item escolhido. Numa conta ou conversão, Enter copia o resultado. Escape fecha o painel.
+```
+example.com
+https://example.com/docs
+```
 
-## English
+A name, a colon and some text opens that site with the text:
 
-Cutefish Spotlight searches applications, settings and home files, and answers arithmetic and unit conversions. The menu-bar icon always opens it. Super+Space is registered when `org.cutefish.Shortcuts1` is available. The package does not replace `cutefish-compositor`.
+```
+google: cutefish
+grok: explain this
+chatgpt: explain this
+claude: explain this
+deepseek: explain this
+qwen: explain this
+gemini: explain this
+```
+
+Google opens the results page. ChatGPT sends the message. Grok fills the message and asks before sending. Claude and DeepSeek keep the text in the link and ask you to sign in. Qwen and Gemini open with the text in the link; the page sends it only when that link is enough.
+
+## Install
+
+Debian, for the official Cutefish:
+
+```sh
+sudo apt install ./cutefish-spotlight_1.1.0_amd64.deb
+```
+
+The package depends on `cutefish-toolkit`, `cutefish-settings` and `xdg-utils`.
+
+Arch Linux, when the toolkit and `cutefish-settings` are already installed from source:
+
+```sh
+sudo pacman -U cutefish-spotlight-1.1.0-1-x86_64.pkg.tar.zst
+```
+
+That package depends only on `xdg-utils`. `arch/PKGBUILD` builds the same program from the `v1.1.0` tag.
+
+## Build
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+## Credits
+
+mmlo — https://github.com/mmlo/cutefish-spotlight
+
+## License
+
+BSD-3-Clause. See `LICENSE`.

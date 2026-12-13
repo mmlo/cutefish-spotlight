@@ -1,10 +1,10 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: cutefish-spotlight 1.0.0\n"
+"Project-Id-Version: cutefish-spotlight 1.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/mmlo/cutefish-spotlight\n"
 "POT-Creation-Date: 2026-12-13 18:00+0000\n"
 "PO-Revision-Date: 2026-12-13 18:00+0000\n"
-"Last-Translator: mmlo <https://github.com/mmlo>\n"
+"Last-Translator: mmlo <https://github.com/mmlo/cutefish-spotlight>\n"
 "Language-Team: Portuguese (Brazil)\n"
 "Language: pt_BR\n"
 "MIME-Version: 1.0\n"
@@ -38,6 +38,9 @@ msgstr "Cálculo"
 
 msgid "Conversion"
 msgstr "Conversão"
+
+msgid "Web"
+msgstr "Web"
 
 msgid "No results"
 msgstr "Nenhum resultado"

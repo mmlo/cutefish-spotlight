@@ -21,6 +21,7 @@ constexpr int kWordPrefix = 700;
 constexpr int kContains = 520;
 constexpr int kKeyword = 400;
 constexpr int kSubsequence = 250;
+constexpr int kWebScore = 2100;
 constexpr int kCalculatorScore = 2000;
 constexpr int kConverterScore = 1950;
 constexpr int kEmptyScore = 500;
@@ -49,6 +50,7 @@ int kindBoost(SpotlightKind kind)
     case SpotlightKind::Settings:
         return 100;
     case SpotlightKind::File:
+    case SpotlightKind::Web:
         return 0;
     case SpotlightKind::Calculator:
     case SpotlightKind::Converter:
@@ -436,6 +438,260 @@ void walkDirectory(const std::filesystem::path &directory, int depth, int maxDep
     }
 }
 
+// A file named notes.txt is not a site. These are the public suffixes people
+// type without a scheme. https:// still opens any other host.
+bool isListedTld(std::string_view tld)
+{
+    static constexpr std::string_view kTlds[] = {
+        "ai", "app", "ar", "at", "au", "be", "biz", "blog", "br", "ca", "cc", "ch", "cl",
+        "cloud", "cn", "co", "com", "cz", "de", "design", "dev", "dk", "ec", "edu", "email",
+        "es", "eu", "fi", "fr", "gov", "hk", "hu", "id", "ie", "il", "in", "info", "int",
+        "io", "it", "jp", "kr", "live", "me", "media", "mil", "mx", "net", "news", "nl",
+        "no", "nz", "online", "org", "page", "pe", "ph", "pl", "pro", "pt", "ru", "se",
+        "sg", "site", "software", "store", "tech", "tv", "uk", "us", "wiki", "xyz",
+    };
+    for (const std::string_view listed : kTlds) {
+        if (listed == tld)
+            return true;
+    }
+    return false;
+}
+
+bool isDnsLabel(std::string_view label)
+{
+    if (label.empty() || label.size() > 63 || label.front() == '-' || label.back() == '-')
+        return false;
+    for (const unsigned char character : label) {
+        if (character >= 0x80)
+            continue;
+        if (!std::isalnum(character) && character != '-')
+            return false;
+    }
+    return true;
+}
+
+bool isPort(std::string_view text)
+{
+    if (text.empty() || text.size() > 5)
+        return false;
+    int value = 0;
+    for (const unsigned char character : text) {
+        if (!std::isdigit(character))
+            return false;
+        value = value * 10 + (character - '0');
+    }
+    return value > 0 && value <= 65535;
+}
+
+bool isIpv4(std::string_view host)
+{
+    int parts = 0;
+    size_t index = 0;
+    while (parts < 4) {
+        if (index >= host.size() || !std::isdigit(static_cast<unsigned char>(host[index])))
+            return false;
+        int value = 0;
+        int digits = 0;
+        while (index < host.size() && std::isdigit(static_cast<unsigned char>(host[index]))) {
+            value = value * 10 + (host[index] - '0');
+            if (value > 255 || ++digits > 3)
+                return false;
+            ++index;
+        }
+        ++parts;
+        if (parts == 4)
+            break;
+        if (index >= host.size() || host[index] != '.')
+            return false;
+        ++index;
+    }
+    return index == host.size();
+}
+
+// knownTld is set only for a host of two or more labels.
+bool isNamedHost(std::string_view host, bool *knownTld)
+{
+    *knownTld = false;
+    if (!host.empty() && host.back() == '.')
+        host.remove_suffix(1);
+    if (host.empty() || host.front() == '.' || host.back() == '.')
+        return false;
+    std::string_view last;
+    int labels = 0;
+    size_t start = 0;
+    for (size_t index = 0; index <= host.size(); ++index) {
+        if (index != host.size() && host[index] != '.')
+            continue;
+        const std::string_view label = host.substr(start, index - start);
+        if (!isDnsLabel(label))
+            return false;
+        last = label;
+        ++labels;
+        start = index + 1;
+    }
+    if (labels < 2)
+        return false;
+    std::string tld;
+    tld.reserve(last.size());
+    for (const unsigned char character : last)
+        tld.push_back(static_cast<char>(std::tolower(character)));
+    if (tld.size() < 2)
+        return false;
+    for (const unsigned char character : tld) {
+        if (!std::isalpha(character))
+            return false;
+    }
+    *knownTld = isListedTld(tld);
+    return true;
+}
+
+std::string percentEncode(std::string_view text)
+{
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string encoded;
+    encoded.reserve(text.size());
+    for (const unsigned char character : text) {
+        const bool plain = std::isalnum(character) || character == '-' || character == '_' || character == '.'
+                || character == '~';
+        if (plain) {
+            encoded.push_back(static_cast<char>(character));
+            continue;
+        }
+        encoded.push_back('%');
+        encoded.push_back(kHex[character >> 4]);
+        encoded.push_back(kHex[character & 0x0f]);
+    }
+    return encoded;
+}
+
+struct WebShortcut {
+    std::string_view key;
+    std::string_view title;
+    std::string_view site;
+    std::string_view queryBase;
+};
+
+// q is the prompt these chat sites read. Grok submits it. The others fill the
+// composer when that is all the page will do with the link.
+constexpr WebShortcut kShortcuts[] = {
+    {"GOOGLE", "Google", "https://www.google.com/", "https://www.google.com/search?q="},
+    {"GROK", "Grok", "https://grok.com/", "https://grok.com/?q="},
+    {"CHATGPT", "ChatGPT", "https://chatgpt.com/", "https://chatgpt.com/?q="},
+    {"CLAUDE", "Claude", "https://claude.ai/new", "https://claude.ai/new?q="},
+    {"DEEPSEEK", "DeepSeek", "https://chat.deepseek.com/", "https://chat.deepseek.com/?q="},
+    {"QWEN", "Qwen", "https://chat.qwen.ai/", "https://chat.qwen.ai/?q="},
+    {"GEMINI", "Gemini", "https://gemini.google.com/app", "https://gemini.google.com/app?q="},
+};
+
+struct WebHit {
+    std::string title;
+    std::string detail;
+    std::string url;
+};
+
+std::optional<WebHit> shortcutHit(std::string_view text)
+{
+    const size_t colon = text.find(':');
+    if (colon == std::string_view::npos || colon == 0)
+        return std::nullopt;
+    // http:// is a site, not the "http" shortcut.
+    if (colon + 1 < text.size() && text[colon + 1] == '/')
+        return std::nullopt;
+    const std::string key = fold(trim(text.substr(0, colon)));
+    const WebShortcut *shortcut = nullptr;
+    for (const WebShortcut &candidate : kShortcuts) {
+        if (candidate.key == key) {
+            shortcut = &candidate;
+            break;
+        }
+    }
+    if (!shortcut)
+        return std::nullopt;
+    const std::string_view query = trim(text.substr(colon + 1));
+    WebHit hit;
+    hit.title = std::string(shortcut->title);
+    hit.detail = std::string(query);
+    if (query.empty())
+        hit.url = std::string(shortcut->site);
+    else
+        hit.url = std::string(shortcut->queryBase) + percentEncode(query);
+    return hit;
+}
+
+std::optional<std::string> browserUrl(std::string_view text)
+{
+    for (const unsigned char character : text) {
+        if (character <= 0x20 || character == 0x7f)
+            return std::nullopt;
+    }
+    std::string_view body = text;
+    bool scheme = false;
+    if (text.size() >= 8 && fold(text.substr(0, 8)) == "HTTPS://") {
+        body.remove_prefix(8);
+        scheme = true;
+    } else if (text.size() >= 7 && fold(text.substr(0, 7)) == "HTTP://") {
+        body.remove_prefix(7);
+        scheme = true;
+    }
+    if (body.empty() || body.front() == '/' || body.front() == '?' || body.front() == '#')
+        return std::nullopt;
+    // name@host is an address. A scheme is what makes user:pass@host a URL.
+    if (!scheme && body.find('@') != std::string_view::npos)
+        return std::nullopt;
+    const size_t at = body.rfind('@');
+    if (at != std::string_view::npos)
+        body.remove_prefix(at + 1);
+    if (body.empty())
+        return std::nullopt;
+
+    const size_t route = body.find_first_of("/?#");
+    const bool hasRoute = route != std::string_view::npos;
+    const std::string_view hostport = hasRoute ? body.substr(0, route) : body;
+    if (hostport.empty())
+        return std::nullopt;
+    bool hasPort = false;
+    std::string_view host = hostport;
+    const size_t colon = hostport.rfind(':');
+    if (colon != std::string_view::npos) {
+        host = hostport.substr(0, colon);
+        if (!isPort(hostport.substr(colon + 1)))
+            return std::nullopt;
+        hasPort = true;
+    }
+    if (host.empty())
+        return std::nullopt;
+
+    const bool local = fold(host) == "LOCALHOST" || isIpv4(host);
+    bool knownTld = false;
+    const bool named = !local && isNamedHost(host, &knownTld);
+    const bool singleLabel = !local && !named && scheme && isDnsLabel(host);
+    if (!local && !named && !singleLabel)
+        return std::nullopt;
+    const bool www = host.size() >= 4 && fold(host.substr(0, 4)) == "WWW.";
+    if (!scheme && !local && !knownTld && !hasPort && !hasRoute && !www)
+        return std::nullopt;
+    if (scheme)
+        return std::string(text);
+    const char *prefix = local ? "http://" : "https://";
+    return std::string(prefix) + std::string(text);
+}
+
+std::optional<WebHit> evaluateWeb(std::string_view raw)
+{
+    const std::string_view text = trim(raw);
+    if (text.empty())
+        return std::nullopt;
+    if (const std::optional<WebHit> shortcut = shortcutHit(text))
+        return shortcut;
+    if (const std::optional<std::string> url = browserUrl(text)) {
+        WebHit hit;
+        hit.title = *url;
+        hit.url = *url;
+        return hit;
+    }
+    return std::nullopt;
+}
+
 SpotlightEntry synthetic(std::string title, SpotlightKind kind)
 {
     SpotlightEntry entry;
@@ -576,7 +832,16 @@ std::vector<SpotlightResult> spotlightQuery(const std::vector<SpotlightEntry> &c
     }
 
     std::vector<SpotlightResult> results;
-    if (const std::optional<std::pair<std::string, std::string>> arithmetic = evaluateArithmetic(trimmed)) {
+    if (const std::optional<WebHit> web = evaluateWeb(trimmed)) {
+        SpotlightEntry entry;
+        entry.title = web->title;
+        entry.detail = web->detail;
+        entry.icon = "web-browser";
+        entry.kind = SpotlightKind::Web;
+        entry.action = SpotlightAction::OpenUrl;
+        entry.target = web->url;
+        results.push_back({std::move(entry), kWebScore});
+    } else if (const std::optional<std::pair<std::string, std::string>> arithmetic = evaluateArithmetic(trimmed)) {
         SpotlightEntry entry = synthetic(arithmetic->first, SpotlightKind::Calculator);
         entry.detail = arithmetic->second;
         results.push_back({std::move(entry), kCalculatorScore});

@@ -25,6 +25,7 @@ enum class SpotlightKind {
     File,
     Calculator,
     Converter,
+    Web,
 };
 
 enum class SpotlightAction {
@@ -32,6 +33,7 @@ enum class SpotlightAction {
     OpenBundle,
     OpenSettings,
     OpenPath,
+    OpenUrl,
     CopyText,
 };
 
@@ -41,10 +43,10 @@ struct SpotlightEntry {
     std::string icon;
     SpotlightKind kind = SpotlightKind::Application;
     SpotlightAction action = SpotlightAction::LaunchDesktop;
-    // Desktop id, settings module, path, or the text a calculator copies.
+    // Desktop id, settings module, path, URL, or the text a calculator copies.
     std::string target;
     bool directory = false;
-    // Second line: a comment, a path, or the expression that produced the answer.
+    // Second line: a comment, a path, the expression, or the text sent to a site.
     std::string detail;
 };
 

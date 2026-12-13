@@ -113,6 +113,44 @@ int main()
     EXPECT(converted.front().entry.title == "212 f");
     EXPECT(converted.front().score == 1950);
 
+    const auto site = spotlightQuery(catalog, {}, "example.com");
+    EXPECT(site.front().entry.kind == SpotlightKind::Web);
+    EXPECT(site.front().entry.action == SpotlightAction::OpenUrl);
+    EXPECT(site.front().entry.target == "https://example.com");
+    EXPECT(site.front().entry.title == "https://example.com");
+    EXPECT(site.front().score == 2100);
+    EXPECT(spotlightQuery(catalog, {}, "https://example.com/docs").front().entry.target == "https://example.com/docs");
+    EXPECT(spotlightQuery(catalog, {}, "www.example.com/a").front().entry.target == "https://www.example.com/a");
+    EXPECT(spotlightQuery(catalog, {}, "são.com").front().entry.target == "https://são.com");
+    EXPECT(spotlightQuery(catalog, {}, "127.0.0.1:8080/app").front().entry.target == "http://127.0.0.1:8080/app");
+    EXPECT(spotlightQuery(catalog, {}, "HTTP://localhost:3000").front().entry.target == "HTTP://localhost:3000");
+
+    const auto search = spotlightQuery(catalog, {}, "google: cutefish");
+    EXPECT(search.front().entry.title == "Google");
+    EXPECT(search.front().entry.detail == "cutefish");
+    EXPECT(search.front().entry.target == "https://www.google.com/search?q=cutefish");
+    EXPECT(spotlightQuery(catalog, {}, "google:a&b").front().entry.target == "https://www.google.com/search?q=a%26b");
+    EXPECT(spotlightQuery(catalog, {}, "chatgpt: hi there").front().entry.target == "https://chatgpt.com/?q=hi%20there");
+    EXPECT(spotlightQuery(catalog, {}, "grok: hello").front().entry.target == "https://grok.com/?q=hello");
+    EXPECT(spotlightQuery(catalog, {}, "Claude: hello").front().entry.target == "https://claude.ai/new?q=hello");
+    EXPECT(spotlightQuery(catalog, {}, "deepseek: hello").front().entry.target == "https://chat.deepseek.com/?q=hello");
+    EXPECT(spotlightQuery(catalog, {}, "qwen: hello").front().entry.target == "https://chat.qwen.ai/?q=hello");
+    EXPECT(spotlightQuery(catalog, {}, "gemini: hello").front().entry.target == "https://gemini.google.com/app?q=hello");
+    EXPECT(spotlightQuery(catalog, {}, "gemini:").front().entry.target == "https://gemini.google.com/app");
+    EXPECT(spotlightQuery(catalog, {}, "gemini:").front().entry.detail.empty());
+    EXPECT(spotlightQuery(catalog, {}, "google: á").front().entry.target == "https://www.google.com/search?q=%C3%A1");
+
+    auto sawWeb = [](const std::vector<cutefish::spotlight::SpotlightResult> &results) {
+        for (const auto &result : results) {
+            if (result.entry.kind == SpotlightKind::Web)
+                return true;
+        }
+        return false;
+    };
+    EXPECT(!sawWeb(spotlightQuery(catalog, {}, "user@gmail.com")));
+    EXPECT(!sawWeb(spotlightQuery(catalog, {}, "notes.txt")));
+    EXPECT(spotlightQuery(catalog, {}, "2+2").front().entry.kind == SpotlightKind::Calculator);
+
     cutefish::spotlight::SpotlightFile readme;
     readme.title = "Readme.txt";
     readme.titleFolded = "README.TXT";

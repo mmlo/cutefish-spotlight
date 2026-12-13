@@ -2,7 +2,7 @@
 
 cmake_minimum_required(VERSION 3.16)
 
-project(cutefish-spotlight VERSION 1.0.0 LANGUAGES CXX)
+project(cutefish-spotlight VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,7 +42,9 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/cutefish-spotlight.desktop
 # is installed under /usr/etc on some CMake versions, and that is not autostart.
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/cutefish-spotlight-autostart.desktop
     DESTINATION /etc/xdg/autostart)
-install(FILES data/cutefish-spotlight.svg
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+foreach(icon_size 16 22 24 32 48 64 128 256 512)
+    install(FILES data/icons/hicolor/${icon_size}x${icon_size}/apps/cutefish-spotlight.png
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${icon_size}x${icon_size}/apps)
+endforeach()
 install(FILES LICENSE
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/cutefish-spotlight)

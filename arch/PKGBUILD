@@ -1,6 +1,6 @@
-# Maintainer: mmlo <https://github.com/mmlo>
+# Maintainer: mmlo <https://github.com/mmlo/cutefish-spotlight>
 pkgname=cutefish-spotlight
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc='Search applications, settings and files on Cutefish'
 arch=('x86_64')

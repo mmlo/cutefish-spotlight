@@ -8,8 +8,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -127,8 +130,47 @@ std::string kindLabel(const SpotlightEntry &entry)
         return i18n::tr("Calculation");
     case SpotlightKind::Converter:
         return i18n::tr("Conversion");
+    case SpotlightKind::Web:
+        return i18n::tr("Web");
     }
     return {};
+}
+
+// The macOS Spotlight card: a wide, centred slab of frosted material, not a
+// clear window. The compositor blur sits behind this fill.
+constexpr double kPanelRadius = 20;
+constexpr double kPanelMaxWidth = 680;
+
+ui::GlassMaterial spotlightMaterial(bool dark)
+{
+    ui::GlassMaterial glass;
+    glass.blurSigma = 32;
+    glass.bevel = 0;
+    glass.depth = 0;
+    glass.displacement = 0;
+    glass.chroma = 0;
+    glass.specularIntensity = 0;
+    glass.sheen = 0;
+    glass.ambientOcclusion = 0;
+    glass.saturation = 1.15;
+    glass.rim = 0;
+    if (dark) {
+        glass.tintRed = 0.14;
+        glass.tintGreen = 0.14;
+        glass.tintBlue = 0.15;
+        glass.tintAlpha = 0.9;
+    } else {
+        glass.tintRed = 0.97;
+        glass.tintGreen = 0.97;
+        glass.tintBlue = 0.98;
+        glass.tintAlpha = 0.9;
+    }
+    return glass;
+}
+
+ui::Color panelFill(bool dark)
+{
+    return dark ? ui::Color{32, 32, 34, 236} : ui::Color{246, 246, 248, 240};
 }
 
 std::string joined(const std::vector<std::string> &parts)
@@ -223,8 +265,9 @@ protected:
         if (!m_selected && !isHovered())
             return;
         const ui::Theme &theme = ui::Theme::current();
-        const ui::Color fill = m_selected ? theme.highlight.withAlpha(0.28) : theme.text.withAlpha(0.08);
-        painter.fillRoundedRect(localRect(), 8, fill, ui::Corners::Continuous);
+        const ui::Color fill = m_selected ? (theme.darkMode ? ui::Color{255, 255, 255, 36} : ui::Color{0, 0, 0, 28})
+                                          : (theme.darkMode ? ui::Color{255, 255, 255, 16} : ui::Color{0, 0, 0, 14});
+        painter.fillRoundedRect(localRect(), 10, fill, ui::Corners::Continuous);
     }
 
     void pointerPress(const ui::PointerEvent &event) override
@@ -288,7 +331,7 @@ public:
         m_field = addChild<QueryField>();
         m_field->setPlaceholder(i18n::tr("Search applications, settings and files"));
         m_field->setFrameVisible(false);
-        m_field->setFontSize(18);
+        m_field->setFontSize(20);
         m_field->setSelectByMouse(true);
         m_field->setTextMargins(4, 8);
         const ui::Theme &theme = ui::Theme::current();
@@ -304,8 +347,6 @@ public:
     }
 
     QueryField *field() const { return m_field; }
-
-    void setWindow(ui::Window *window) { m_window = window; }
 
     void setEmptyText(const std::string &text) { m_empty->setText(text); }
 
@@ -340,23 +381,22 @@ protected:
     void layout() override
     {
         const double width = localRect().width;
-        m_field->setGeometry({12, 10, std::max(0.0, width - 24), 36});
-        double y = 54;
-        m_empty->setGeometry({16, y, std::max(0.0, width - 32), 36});
+        m_field->setGeometry({18, 14, std::max(0.0, width - 36), 40});
+        double y = 68;
+        m_empty->setGeometry({20, y, std::max(0.0, width - 40), 36});
         for (ResultRow *row : m_rows) {
-            row->setGeometry({6, y, std::max(0.0, width - 12), 44});
-            y += 44;
+            row->setGeometry({8, y, std::max(0.0, width - 16), 46});
+            y += 46;
         }
     }
 
     void paint(ui::Painter &painter) override
     {
-        const bool glass = m_window && m_glass.update(*m_window);
-        if (glass)
-            return;
         const ui::Theme &theme = ui::Theme::current();
-        painter.fillRoundedRect(localRect(), theme.windowRadius, theme.background.withAlpha(0.94),
-                               ui::Corners::Continuous);
+        const ui::RectF rect = localRect();
+        painter.fillRoundedRect(rect, kPanelRadius, panelFill(theme.darkMode), ui::Corners::Continuous);
+        const ui::Color line = theme.darkMode ? ui::Color{255, 255, 255, 32} : ui::Color{0, 0, 0, 28};
+        painter.drawHorizontalLine(18, 60, std::max(0.0, rect.width - 36), line, 1);
     }
 
 private:
@@ -364,9 +404,57 @@ private:
     QueryField *m_field = nullptr;
     ui::Label *m_empty = nullptr;
     std::vector<ResultRow *> m_rows;
-    ui::Window *m_window = nullptr;
-    ui::PopupGlass m_glass;
 };
+
+// Chromium on Cutefish is an X11 client. The session does not put DISPLAY in
+// the environment, so xdg-open exits before a window appears.
+std::string jsonString(std::string_view text, std::string_view key)
+{
+    const std::string token = std::string("\"") + std::string(key) + "\"";
+    const size_t keyAt = text.find(token);
+    if (keyAt == std::string_view::npos)
+        return {};
+    const size_t colon = text.find(':', keyAt + token.size());
+    if (colon == std::string_view::npos)
+        return {};
+    const size_t open = text.find('"', colon + 1);
+    if (open == std::string_view::npos)
+        return {};
+    const size_t close = text.find('"', open + 1);
+    if (close == std::string_view::npos)
+        return {};
+    return std::string(text.substr(open + 1, close - open - 1));
+}
+
+std::vector<std::string> guiEnvironment()
+{
+    if (std::getenv("DISPLAY"))
+        return {};
+    const char *runtime = std::getenv("XDG_RUNTIME_DIR");
+    if (!runtime || runtime[0] == '\0')
+        return {};
+    std::error_code error;
+    const std::filesystem::directory_iterator end;
+    for (std::filesystem::directory_iterator it(runtime, error); !error && it != end; it.increment(error)) {
+        const std::string name = it->path().filename().string();
+        if (!name.starts_with("cutefish-session-x11-"))
+            continue;
+        std::ifstream input(it->path() / "ready.json");
+        if (!input)
+            continue;
+        const std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        const std::string display = jsonString(text, "DISPLAY");
+        const std::string authority = jsonString(text, "XAUTHORITY");
+        std::vector<std::string> environment;
+        if (!display.empty())
+            environment.push_back("DISPLAY=" + display);
+        if (!authority.empty())
+            environment.push_back("XAUTHORITY=" + authority);
+        if (!environment.empty())
+            return environment;
+    }
+    return {};
+}
 
 } // namespace
 
@@ -440,12 +528,12 @@ void Controller::State::show()
     created->setUserResizable(false);
     created->setBackgroundColor(ui::ColorRecipe(ui::Color{0, 0, 0, 0}));
     ui::PopupGlass::prepare(*created);
-    created->setBackgroundGlass(ui::popupGlass(ui::Theme::current().darkMode));
+    created->setCastsShadow(true);
+    created->setBackgroundGlass(spotlightMaterial(ui::Theme::current().darkMode));
 
     auto view = std::make_unique<PanelView>(this);
     panel = view.get();
     field = panel->field();
-    panel->setWindow(created.get());
     panel->setResults(results, selected);
     panel->setEmptyVisible(false);
     created->setContentView(std::move(view));
@@ -454,7 +542,9 @@ void Controller::State::show()
     created->setMinimumSize(size);
     created->setMaximumSize(size);
     created->resize(size);
+    created->setBackgroundBlur({0, 0, size.width, size.height}, kPanelRadius);
     created->setPlacementAnchor(placement(size));
+    created->setResizeAroundCenter(true);
     created->onCloseRequested = [this] { closeSoon(); };
     created->onActiveChanged = [this] { handleActive(); };
     window = std::move(created);
@@ -667,7 +757,8 @@ void Controller::State::launch(const SpotlightEntry &entry)
         return;
     case SpotlightAction::OpenPath:
     case SpotlightAction::OpenBundle:
-        if (base::Process::startDetached("xdg-open", {entry.target}) < 0)
+    case SpotlightAction::OpenUrl:
+        if (base::Process::startDetached("xdg-open", {entry.target}, {}, guiEnvironment()) < 0)
             std::fprintf(stderr, "cutefish-spotlight: could not open %s\n", entry.target.c_str());
         return;
     case SpotlightAction::LaunchDesktop:
@@ -684,7 +775,7 @@ void Controller::State::launch(const SpotlightEntry &entry)
         return;
     }
     const std::vector<std::string> args(argv.begin() + 1, argv.end());
-    if (base::Process::startDetached(argv.front(), args, desktop->workingDirectory) < 0)
+    if (base::Process::startDetached(argv.front(), args, desktop->workingDirectory, guiEnvironment()) < 0)
         std::fprintf(stderr, "cutefish-spotlight: could not start %s\n", argv.front().c_str());
 }
 
@@ -706,31 +797,32 @@ ui::RectF Controller::State::workArea() const
 
 double Controller::State::panelWidth() const
 {
-    return std::min(620.0, std::max(320.0, workArea().width - 24));
+    const double areaWidth = workArea().width;
+    const double margin = areaWidth > 560 ? 120.0 : 48.0;
+    return std::min(kPanelMaxWidth, std::max(320.0, areaWidth - margin));
 }
 
 ui::SizeF Controller::State::panelSize() const
 {
     const bool typed = field && !field->text().empty();
-    double height = 64;
+    double height = 78;
     if (results.empty() && typed)
         height += 40;
     else
-        height += double(results.size()) * 44;
+        height += double(results.size()) * 46;
     return {panelWidth(), height};
 }
 
-ui::PlacementAnchor Controller::State::placement(ui::SizeF size) const
+ui::PlacementAnchor Controller::State::placement(ui::SizeF) const
 {
+    // Centre on the work area. TopLeft gravity hangs the window off the
+    // anchor and, once the rect is already as wide as the panel, the
+    // horizontal flip has no room and the compositor clamps x to the edge.
     const ui::RectF area = workArea();
-    const double width = size.width > 0 ? size.width : panelWidth();
-    const double height = size.height;
-    const double y = area.y + std::max(0.0, (std::max(height, area.height / 3) - height) / 2);
-    const double x = area.x + (area.width - width) / 2;
     ui::PlacementAnchor anchor;
-    anchor.rect = {x, y, width, 1};
-    anchor.anchor = ui::PopupAnchor::TopLeft;
-    anchor.gravity = ui::PopupAnchor::TopLeft;
+    anchor.rect = {area.x + area.width / 2, area.y + area.height / 2, 0, 0};
+    anchor.anchor = ui::PopupAnchor::Center;
+    anchor.gravity = ui::PopupAnchor::Center;
     return anchor;
 }
 
@@ -744,6 +836,8 @@ void Controller::State::resizePanel()
     window->resize(size);
     window->setMinimumSize(size);
     window->setMaximumSize(size);
+    window->setBackgroundBlur({0, 0, size.width, size.height}, kPanelRadius);
+    window->setPlacementAnchor(placement(size));
 }
 
 Controller::Controller()

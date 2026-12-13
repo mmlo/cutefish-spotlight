@@ -3,7 +3,7 @@ Upstream-Name: cutefish-spotlight
 Source: https://github.com/mmlo/cutefish-spotlight
 
 Files: *
-Copyright: 2026 Cutefish Contributors <https://github.com/mmlo/cutefish-spotlight>
+Copyright: 2026 mmlo <https://github.com/mmlo/cutefish-spotlight>
 License: BSD-3-Clause
  On Debian systems, the complete text of the BSD 3-Clause License can be
  found in "/usr/share/common-licenses/BSD".
