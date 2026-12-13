@@ -74,7 +74,7 @@ Google opens the results page. ChatGPT sends the message. Grok fills the message
 Debian, for the official Cutefish:
 
 ```sh
-sudo apt install ./cutefish-spotlight_1.1.0_amd64.deb
+sudo apt install ./cutefish-spotlight_1.2.0_amd64.deb
 ```
 
 The package depends on `cutefish-toolkit`, `cutefish-settings` and `xdg-utils`.
@@ -82,10 +82,10 @@ The package depends on `cutefish-toolkit`, `cutefish-settings` and `xdg-utils`.
 Arch Linux, when the toolkit and `cutefish-settings` are already installed from source:
 
 ```sh
-sudo pacman -U cutefish-spotlight-1.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U cutefish-spotlight-1.2.0-1-x86_64.pkg.tar.zst
 ```
 
-That package depends only on `xdg-utils`. `arch/PKGBUILD` builds the same program from the `v1.1.0` tag.
+That package depends only on `xdg-utils`. `arch/PKGBUILD` builds the same program from the `v1.2.0` tag.
 
 ## Build
 

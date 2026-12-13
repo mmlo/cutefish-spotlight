@@ -1,3 +1,10 @@
+cutefish-spotlight (1.2.0) unstable; urgency=medium
+
+  * Place a magnifying glass beside the search field.
+  * Give each result a taller row, with its icon, name and a short line.
+
+ -- mmlo <https://github.com/mmlo/cutefish-spotlight>  Sun, 13 Dec 2026 15:10:00 -0300
+
 cutefish-spotlight (1.1.0) unstable; urgency=medium
 
   * Draw the panel as a frosted card, centered on the screen.
