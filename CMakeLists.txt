@@ -2,7 +2,7 @@
 
 cmake_minimum_required(VERSION 3.16)
 
-project(cutefish-spotlight VERSION 1.2.0 LANGUAGES CXX)
+project(cutefish-spotlight VERSION 1.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +24,9 @@ add_executable(cutefish-spotlight
 )
 target_include_directories(cutefish-spotlight PRIVATE src)
 target_link_libraries(cutefish-spotlight PRIVATE spotlight-index Cutefish::Toolkit)
+target_compile_definitions(cutefish-spotlight PRIVATE
+    "SPOTLIGHT_SITE_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/cutefish-spotlight/sites\""
+    "SPOTLIGHT_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
 
 add_executable(spotlight-index-check tests/check_index.cpp)
 target_link_libraries(spotlight-index-check PRIVATE spotlight-index)
@@ -32,6 +35,9 @@ if(BUILD_TESTING)
 endif()
 
 install(TARGETS cutefish-spotlight RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY data/sites/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/cutefish-spotlight/sites
+    FILES_MATCHING PATTERN "*.png")
 
 cutefish_add_translations(cutefish-spotlight
     SOURCES src

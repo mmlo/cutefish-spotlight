@@ -569,24 +569,27 @@ struct WebShortcut {
     std::string_view title;
     std::string_view site;
     std::string_view queryBase;
+    // PNG from https://dashboardicons.com, without the extension.
+    std::string_view icon;
 };
 
 // q is the prompt these chat sites read. Grok submits it. The others fill the
 // composer when that is all the page will do with the link.
 constexpr WebShortcut kShortcuts[] = {
-    {"GOOGLE", "Google", "https://www.google.com/", "https://www.google.com/search?q="},
-    {"GROK", "Grok", "https://grok.com/", "https://grok.com/?q="},
-    {"CHATGPT", "ChatGPT", "https://chatgpt.com/", "https://chatgpt.com/?q="},
-    {"CLAUDE", "Claude", "https://claude.ai/new", "https://claude.ai/new?q="},
-    {"DEEPSEEK", "DeepSeek", "https://chat.deepseek.com/", "https://chat.deepseek.com/?q="},
-    {"QWEN", "Qwen", "https://chat.qwen.ai/", "https://chat.qwen.ai/?q="},
-    {"GEMINI", "Gemini", "https://gemini.google.com/app", "https://gemini.google.com/app?q="},
+    {"GOOGLE", "Google", "https://www.google.com/", "https://www.google.com/search?q=", "google"},
+    {"GROK", "Grok", "https://grok.com/", "https://grok.com/?q=", "grok"},
+    {"CHATGPT", "ChatGPT", "https://chatgpt.com/", "https://chatgpt.com/?q=", "chatgpt"},
+    {"CLAUDE", "Claude", "https://claude.ai/new", "https://claude.ai/new?q=", "claude-ai"},
+    {"DEEPSEEK", "DeepSeek", "https://chat.deepseek.com/", "https://chat.deepseek.com/?q=", "deepseek"},
+    {"QWEN", "Qwen", "https://chat.qwen.ai/", "https://chat.qwen.ai/?q=", "qwen"},
+    {"GEMINI", "Gemini", "https://gemini.google.com/app", "https://gemini.google.com/app?q=", "google-gemini"},
 };
 
 struct WebHit {
     std::string title;
     std::string detail;
     std::string url;
+    std::string icon;
 };
 
 std::optional<WebHit> shortcutHit(std::string_view text)
@@ -615,6 +618,7 @@ std::optional<WebHit> shortcutHit(std::string_view text)
         hit.url = std::string(shortcut->site);
     else
         hit.url = std::string(shortcut->queryBase) + percentEncode(query);
+    hit.icon = std::string("site:") + std::string(shortcut->icon);
     return hit;
 }
 
@@ -836,7 +840,7 @@ std::vector<SpotlightResult> spotlightQuery(const std::vector<SpotlightEntry> &c
         SpotlightEntry entry;
         entry.title = web->title;
         entry.detail = web->detail;
-        entry.icon = "web-browser";
+        entry.icon = web->icon.empty() ? "web-browser" : web->icon;
         entry.kind = SpotlightKind::Web;
         entry.action = SpotlightAction::OpenUrl;
         entry.target = web->url;

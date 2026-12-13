@@ -25,6 +25,7 @@
 #include "ui/clipboard.h"
 #include "ui/color_id.h"
 #include "ui/icon.h"
+#include "ui/image.h"
 #include "ui/keys.h"
 #include "ui/label.h"
 #include "ui/painter.h"
@@ -225,6 +226,47 @@ protected:
     }
 };
 
+std::string siteIconPath(const std::string &name, bool dark)
+{
+    std::string file = name == "grok" && dark ? "grok-dark" : name;
+    file += ".png";
+    const std::filesystem::path installed = std::filesystem::path(SPOTLIGHT_SITE_DIR) / file;
+    if (std::filesystem::is_regular_file(installed))
+        return installed.string();
+    const std::filesystem::path source = std::filesystem::path(SPOTLIGHT_SOURCE_DIR) / "data" / "sites" / file;
+    if (std::filesystem::is_regular_file(source))
+        return source.string();
+    return {};
+}
+
+// A site logo from Dashboard Icons. Grok is black or white so it stays visible.
+class SiteIcon : public ui::View
+{
+public:
+    explicit SiteIcon(std::string name)
+        : m_name(std::move(name))
+    {
+    }
+
+protected:
+    void paint(ui::Painter &painter) override
+    {
+        const bool dark = ui::Theme::current().darkMode;
+        if (m_image.isNull() || m_dark != dark) {
+            m_dark = dark;
+            const std::string path = siteIconPath(m_name, dark);
+            m_image = path.empty() ? ui::Image() : ui::Image::fromFile(path);
+        }
+        if (!m_image.isNull())
+            painter.drawImage(m_image, localRect());
+    }
+
+private:
+    std::string m_name;
+    ui::Image m_image;
+    bool m_dark = false;
+};
+
 class ResultRow : public ui::View
 {
 public:
@@ -232,8 +274,12 @@ public:
         : m_index(index)
     {
         setTracksHover(true);
-        const std::string icon = entry.icon.empty() ? std::string("application-x-executable") : entry.icon;
-        m_icon = addChild<ui::ThemeIcon>(icon, 26);
+        if (entry.icon.rfind("site:", 0) == 0)
+            m_site = addChild<SiteIcon>(entry.icon.substr(5));
+        else {
+            const std::string icon = entry.icon.empty() ? std::string("application-x-executable") : entry.icon;
+            m_icon = addChild<ui::ThemeIcon>(icon, 26);
+        }
         m_title = addChild<ui::Label>(entry.title);
         m_title->setElide(ui::Label::Elide::Right);
         m_title->setVerticallyCentered(true);
@@ -268,7 +314,8 @@ protected:
     {
         const ui::RectF rect = localRect();
         const double icon = 26;
-        m_icon->setGeometry({10, (rect.height - icon) / 2, icon, icon});
+        ui::View *mark = m_site ? static_cast<ui::View *>(m_site) : static_cast<ui::View *>(m_icon);
+        mark->setGeometry({10, (rect.height - icon) / 2, icon, icon});
         const double textX = 48;
         const double textW = std::max(0.0, rect.width - textX - 12);
         if (m_detail->text().empty()) {
@@ -304,6 +351,7 @@ protected:
 
 private:
     ui::ThemeIcon *m_icon = nullptr;
+    SiteIcon *m_site = nullptr;
     ui::Label *m_title = nullptr;
     ui::Label *m_detail = nullptr;
     int m_index = 0;
