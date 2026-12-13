@@ -71,43 +71,15 @@ Google opens the results page. ChatGPT sends the message. Grok fills the message
 
 ## Download
 
-The latest release is <https://github.com/mmlo/cutefish-spotlight/releases/latest>. GitHub Actions builds these packages when a version tag is pushed. Each command downloads the newest package for that system and installs it.
-
-Debian, for the official Cutefish:
+The latest release is <https://github.com/mmlo/cutefish-spotlight/releases/latest>. GitHub Actions builds the Debian and Arch Linux packages into that one release.
 
 ```sh
-curl -fsSL -o cutefish-spotlight.deb "$(curl -fsSL https://api.github.com/repos/mmlo/cutefish-spotlight/releases | python3 -c '
-import json, sys
-for rel in json.load(sys.stdin):
-    if rel["tag_name"].endswith("-debian"):
-        for asset in rel["assets"]:
-            name = asset["name"]
-            if name.endswith(".deb") and "dbgsym" not in name:
-                print(asset["browser_download_url"])
-                raise SystemExit
-')"
-sudo apt install ./cutefish-spotlight.deb
+curl -fsSL https://raw.githubusercontent.com/mmlo/cutefish-spotlight/main/install.sh | sudo bash
 ```
 
-The package depends on `cutefish-toolkit`, `cutefish-settings` and `xdg-utils`.
+The script reads `/etc/os-release`, downloads the matching package from the newest version release, and installs it. Packages are built for x86_64.
 
-Arch Linux, when the toolkit and `cutefish-settings` are already installed from source:
-
-```sh
-curl -fsSL -o cutefish-spotlight.pkg.tar.zst "$(curl -fsSL https://api.github.com/repos/mmlo/cutefish-spotlight/releases | python3 -c '
-import json, sys
-for rel in json.load(sys.stdin):
-    if rel["tag_name"].endswith("-arch"):
-        for asset in rel["assets"]:
-            name = asset["name"]
-            if name.endswith(".pkg.tar.zst") and "-debug-" not in name:
-                print(asset["browser_download_url"])
-                raise SystemExit
-')"
-sudo pacman -U cutefish-spotlight.pkg.tar.zst
-```
-
-That package depends only on `xdg-utils`. `arch/PKGBUILD` builds the same program from the release tag.
+The Debian package depends on `cutefish-toolkit`, `cutefish-settings`, and `xdg-utils`. The installer adds the Cutefish Debian repository when that source is missing. The Arch package depends only on `xdg-utils`. On Arch, install `cutefish-toolkit` and `cutefish-settings` from source before running the script.
 
 ## Build
 

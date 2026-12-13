@@ -14,8 +14,9 @@ on:
 permissions:
   contents: write
 
-# Distro releases are named v1.2.0-debian and v1.2.0-arch. Those tags also
-# match "v*", so the jobs skip any ref that already names a distribution.
+# One release, vX.Y.Z, receives the Debian and Arch packages. A ref whose
+# name contains a hyphen is skipped so an older distro tag cannot start
+# another release.
 jobs:
   prepare:
     if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-')
@@ -136,7 +137,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-      - name: Publish the Debian and Arch releases
+      - name: Publish one release with the Debian and Arch packages
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           SHA: ${{ needs.prepare.outputs.sha }}
@@ -144,49 +145,40 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          deb=$(find dist/debian -name '*.deb' ! -name '*dbgsym*' | head -1)
-          pkg=$(find dist/arch -name '*.pkg.tar.zst' ! -name '*-debug-*' | head -1)
+          deb=$(find dist/debian -type f -name '*.deb' ! -name '*dbgsym*' ! -name '*-dbg_*')
+          pkg=$(find dist/arch -type f -name '*.pkg.tar.zst' ! -name '*-debug-*')
           test -n "$deb"
           test -n "$pkg"
+          test "$(wc -l <<< "$deb")" -eq 1
+          test "$(wc -l <<< "$pkg")" -eq 1
+          tag="v${VERSION}"
           python3 - "$VERSION" "$(basename "$deb")" "$(basename "$pkg")" << 'PY'
           import pathlib, sys
           version, deb, pkg = sys.argv[1:]
-          pathlib.Path("debian.md").write_text(f"""Pacote {version} para o Cutefish oficial (Debian 13). O código desta versão é a tag `v{version}`.
+          pathlib.Path("notes.md").write_text(f"""Pacote {version} do Cutefish Spotlight para Debian e Arch Linux. O código desta versão é a tag `v{version}`.
 
-          O GitHub Actions compilou este pacote com o `cutefish-toolkit` do repositório nightly do Cutefish. O `dpkg-buildpackage` passou em `spotlight-index-check` e no teste de traduções.
+          O GitHub Actions compilou os dois pacotes neste mesmo release. O build do Debian usou o `cutefish-toolkit` do repositório nightly do Cutefish. O build do Arch compilou o `cutefish-toolkit` a partir do código atual. Os dois passaram em `spotlight-index-check` e no teste de traduções.
 
-          Instalação:
-
-          ```sh
-          sudo apt install ./{deb}
-          ```
-
-          Depende de `cutefish-toolkit`, `cutefish-settings` e `xdg-utils`.
-          """)
-          pathlib.Path("arch.md").write_text(f"""Pacote {version} para o Cutefish em Arch Linux. O código-fonte é a tag `v{version}`.
-
-          O GitHub Actions compilou o `cutefish-toolkit` a partir do código atual e, em seguida, este pacote. O `makepkg` passou em `spotlight-index-check` e no teste de traduções.
-
-          Instalação:
+          Instalação, na distribuição em uso:
 
           ```sh
-          sudo pacman -U {pkg}
+          curl -fsSL https://raw.githubusercontent.com/mmlo/cutefish-spotlight/main/install.sh | sudo bash
           ```
 
-          O pacote declara só `xdg-utils`. O `cutefish-toolkit` e o `cutefish-settings` precisam já estar instalados a partir do código, como nesta versão do Arch.
+          Pacotes neste release:
+
+          - `{deb}` para o Debian. Depende de `cutefish-toolkit`, `cutefish-settings` e `xdg-utils`.
+          - `{pkg}` para o Arch Linux. O pacote declara só `xdg-utils`. O `cutefish-toolkit` e o `cutefish-settings` precisam já estar instalados a partir do código.
           """)
           PY
-          publish() {
-            tag=$1
-            title=$2
-            notes=$3
-            file=$4
-            if gh release view "$tag" >/dev/null 2>&1; then
-              gh release upload "$tag" "$file" --clobber
-              gh release edit "$tag" --title "$title" --notes-file "$notes"
-            else
-              gh release create "$tag" "$file" --target "$SHA" --title "$title" --notes-file "$notes"
-            fi
-          }
-          publish "v${VERSION}-debian" "${VERSION} para o Cutefish oficial (Debian)" debian.md "$deb"
-          publish "v${VERSION}-arch" "${VERSION} para o Cutefish em Arch Linux" arch.md "$pkg"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$deb" "$pkg" --clobber
+            gh release edit "$tag" --title "${VERSION}" --notes-file notes.md --latest
+          else
+            gh release create "$tag" "$deb" "$pkg" \
+              --verify-tag \
+              --target "$SHA" \
+              --title "${VERSION}" \
+              --notes-file notes.md \
+              --latest
+          fi
