@@ -1,0 +1,187 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to package. Empty uses the current commit.
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+# Distro releases are named v1.2.0-debian and v1.2.0-arch. Those tags also
+# match "v*", so the jobs skip any ref that already names a distribution.
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      sha: ${{ steps.meta.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.sha }}
+      - id: meta
+        run: |
+          set -euo pipefail
+          cmake_ver=$(sed -n 's/.*VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -1)
+          deb_ver=$(sed -n 's/^[^ ]* (\([^)]*\)).*/\1/p' debian/changelog | head -1)
+          pkg_ver=$(sed -n 's/^pkgver=//p' arch/PKGBUILD | head -1)
+          test -n "$cmake_ver"
+          test "$cmake_ver" = "$deb_ver"
+          test "$cmake_ver" = "$pkg_ver"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            test "${GITHUB_REF_NAME}" = "v${cmake_ver}"
+          fi
+          echo "version=${cmake_ver}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  debian:
+    needs: prepare
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 30
+    steps:
+      - name: Add the Cutefish repository
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y ca-certificates curl git
+          install -d /etc/apt/keyrings
+          curl -fsSLo /etc/apt/keyrings/cutefish.asc https://download.cutefish.org/debian/cutefish.asc
+          echo "deb [signed-by=/etc/apt/keyrings/cutefish.asc] https://download.cutefish.org/debian trixie-nightly main" > /etc/apt/sources.list.d/cutefish.list
+          apt-get update
+          apt-get install -y build-essential cmake debhelper gettext pkg-config cutefish-toolkit
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Build the Debian package
+        run: |
+          set -euo pipefail
+          dpkg-buildpackage -us -uc -b
+          mkdir -p /tmp/out
+          find .. -maxdepth 1 -type f -name 'cutefish-spotlight_*.deb' ! -name '*dbgsym*' ! -name '*-dbg_*' -exec cp {} /tmp/out/ \;
+          test "$(find /tmp/out -name '*.deb' | wc -l)" = 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian
+          path: /tmp/out/*.deb
+          if-no-files-found: error
+
+  arch:
+    needs: prepare
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 180
+    steps:
+      - name: Install the toolkit build tools
+        run: |
+          set -euo pipefail
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed git base-devel cmake ninja clang pkgconf python \
+            wayland wayland-protocols libglvnd libxkbcommon systemd-libs fontconfig freetype2 \
+            harfbuzz icu libpng libjpeg-turbo zlib expat libwebp libtiff libheif libjxl gettext
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Build Cutefish Toolkit
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/cutefishos/cutefish-toolkit.git /tmp/cutefish-toolkit
+          /tmp/cutefish-toolkit/scripts/fetch-skia.sh
+          cmake -S /tmp/cutefish-toolkit -B /tmp/cutefish-toolkit/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DBUILD_TESTING=OFF
+          cmake --build /tmp/cutefish-toolkit/build --parallel "$(nproc)"
+          cmake --install /tmp/cutefish-toolkit/build
+      - name: Build the Arch package
+        run: |
+          set -euo pipefail
+          pacman -S --noconfirm --needed xdg-utils
+          printf '%s\n' 'OPTIONS+=(!debug)' > /etc/makepkg.conf.d/no-debug.conf
+          version="${{ needs.prepare.outputs.version }}"
+          work=/tmp/pkg
+          mkdir -p "$work" /tmp/out
+          git archive --format=tar.gz --prefix="cutefish-spotlight-${version}/" \
+            -o "$work/cutefish-spotlight-${version}.tar.gz" HEAD
+          cp arch/PKGBUILD "$work/PKGBUILD"
+          sed -i 's|^source=.*|source=("cutefish-spotlight-'"${version}"'.tar.gz")|' "$work/PKGBUILD"
+          useradd --create-home builder
+          chown -R builder "$work" /tmp/out
+          (cd "$work" && runuser -u builder -- env PKGDEST=/tmp/out makepkg --noconfirm)
+          mkdir -p /tmp/upload
+          find /tmp/out -name 'cutefish-spotlight-*.pkg.tar.zst' ! -name '*-debug-*' -exec cp {} /tmp/upload/ \;
+          test "$(find /tmp/upload -name '*.pkg.tar.zst' | wc -l)" = 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: /tmp/upload/*.pkg.tar.zst
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, debian, arch]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Publish the Debian and Arch releases
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          deb=$(find dist/debian -name '*.deb' ! -name '*dbgsym*' | head -1)
+          pkg=$(find dist/arch -name '*.pkg.tar.zst' ! -name '*-debug-*' | head -1)
+          test -n "$deb"
+          test -n "$pkg"
+          python3 - "$VERSION" "$(basename "$deb")" "$(basename "$pkg")" << 'PY'
+          import pathlib, sys
+          version, deb, pkg = sys.argv[1:]
+          pathlib.Path("debian.md").write_text(f"""Pacote {version} para o Cutefish oficial (Debian 13). O código desta versão é a tag `v{version}`.
+
+          O GitHub Actions compilou este pacote com o `cutefish-toolkit` do repositório nightly do Cutefish. O `dpkg-buildpackage` passou em `spotlight-index-check` e no teste de traduções.
+
+          Instalação:
+
+          ```sh
+          sudo apt install ./{deb}
+          ```
+
+          Depende de `cutefish-toolkit`, `cutefish-settings` e `xdg-utils`.
+          """)
+          pathlib.Path("arch.md").write_text(f"""Pacote {version} para o Cutefish em Arch Linux. O código-fonte é a tag `v{version}`.
+
+          O GitHub Actions compilou o `cutefish-toolkit` a partir do código atual e, em seguida, este pacote. O `makepkg` passou em `spotlight-index-check` e no teste de traduções.
+
+          Instalação:
+
+          ```sh
+          sudo pacman -U {pkg}
+          ```
+
+          O pacote declara só `xdg-utils`. O `cutefish-toolkit` e o `cutefish-settings` precisam já estar instalados a partir do código, como nesta versão do Arch.
+          """)
+          PY
+          publish() {
+            tag=$1
+            title=$2
+            notes=$3
+            file=$4
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" "$file" --clobber
+              gh release edit "$tag" --title "$title" --notes-file "$notes"
+            else
+              gh release create "$tag" "$file" --target "$SHA" --title "$title" --notes-file "$notes"
+            fi
+          }
+          publish "v${VERSION}-debian" "${VERSION} para o Cutefish oficial (Debian)" debian.md "$deb"
+          publish "v${VERSION}-arch" "${VERSION} para o Cutefish em Arch Linux" arch.md "$pkg"

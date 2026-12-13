@@ -69,12 +69,24 @@ gemini: explain this
 
 Google opens the results page. ChatGPT sends the message. Grok fills the message and asks before sending. Claude and DeepSeek keep the text in the link and ask you to sign in. Qwen and Gemini open with the text in the link; the page sends it only when that link is enough.
 
-## Install
+## Download
+
+The latest release is <https://github.com/mmlo/cutefish-spotlight/releases/latest>. GitHub Actions builds these packages when a version tag is pushed. Each command downloads the newest package for that system and installs it.
 
 Debian, for the official Cutefish:
 
 ```sh
-sudo apt install ./cutefish-spotlight_1.2.0_amd64.deb
+curl -fsSL -o cutefish-spotlight.deb "$(curl -fsSL https://api.github.com/repos/mmlo/cutefish-spotlight/releases | python3 -c '
+import json, sys
+for rel in json.load(sys.stdin):
+    if rel["tag_name"].endswith("-debian"):
+        for asset in rel["assets"]:
+            name = asset["name"]
+            if name.endswith(".deb") and "dbgsym" not in name:
+                print(asset["browser_download_url"])
+                raise SystemExit
+')"
+sudo apt install ./cutefish-spotlight.deb
 ```
 
 The package depends on `cutefish-toolkit`, `cutefish-settings` and `xdg-utils`.
@@ -82,10 +94,20 @@ The package depends on `cutefish-toolkit`, `cutefish-settings` and `xdg-utils`.
 Arch Linux, when the toolkit and `cutefish-settings` are already installed from source:
 
 ```sh
-sudo pacman -U cutefish-spotlight-1.2.0-1-x86_64.pkg.tar.zst
+curl -fsSL -o cutefish-spotlight.pkg.tar.zst "$(curl -fsSL https://api.github.com/repos/mmlo/cutefish-spotlight/releases | python3 -c '
+import json, sys
+for rel in json.load(sys.stdin):
+    if rel["tag_name"].endswith("-arch"):
+        for asset in rel["assets"]:
+            name = asset["name"]
+            if name.endswith(".pkg.tar.zst") and "-debug-" not in name:
+                print(asset["browser_download_url"])
+                raise SystemExit
+')"
+sudo pacman -U cutefish-spotlight.pkg.tar.zst
 ```
 
-That package depends only on `xdg-utils`. `arch/PKGBUILD` builds the same program from the `v1.2.0` tag.
+That package depends only on `xdg-utils`. `arch/PKGBUILD` builds the same program from the release tag.
 
 ## Build
 
