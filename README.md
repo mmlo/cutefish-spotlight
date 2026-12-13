@@ -4,6 +4,8 @@ Search applications, settings and files on Cutefish. Type a sum and it answers. 
 
 The panel is a frosted card, centered on the screen. A click on the menu-bar icon opens and closes it. The first launch stays hidden and adds itself to the menu bar. After that, `--toggle` or a second launch shows the panel.
 
+![Spotlight open](docs/spotlight.png)
+
 Super+Space does the same thing when the session offers `org.cutefish.Shortcuts1` and that combination is free. The binding is a custom shortcut named Spotlight. Change or remove it in Settings, under Shortcuts, in Custom Shortcuts. Without the shortcuts service, the menu-bar icon still opens the panel.
 
 This package sits next to the Cutefish you already have. It does not replace the compositor.
