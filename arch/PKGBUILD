@@ -1,0 +1,30 @@
+# Maintainer: mmlo <https://github.com/mmlo>
+pkgname=cutefish-spotlight
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Search applications, settings and files on Cutefish'
+arch=('x86_64')
+url='https://github.com/mmlo/cutefish-spotlight'
+license=('BSD-3-Clause')
+# The toolkit and cutefish-settings are already installed from source on this
+# Arch system, not as pacman packages, so they are not listed here.
+depends=('xdg-utils')
+makedepends=('cmake' 'gcc' 'gettext' 'pkgconf')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/mmlo/cutefish-spotlight/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cmake -B "$srcdir/build" -S "$srcdir/$pkgname-$pkgver" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -Wno-dev
+    cmake --build "$srcdir/build" -j"$(nproc)"
+}
+
+check() {
+    ctest --test-dir "$srcdir/build" --output-on-failure
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}

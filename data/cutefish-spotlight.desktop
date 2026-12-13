@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cutefish Spotlight
+GenericName=Spotlight
+Comment=Search applications, settings and files
+Exec=cutefish-spotlight --toggle
+Icon=cutefish-spotlight
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+OnlyShowIn=Cutefish;

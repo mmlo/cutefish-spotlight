@@ -1,0 +1,771 @@
+// SPDX-FileCopyrightText: 2026 Cutefish Contributors
+// SPDX-License-Identifier: BSD-3-Clause
+
+#include "panel.h"
+
+#include "index.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "base/application_registry.h"
+#include "base/i18n.h"
+#include "base/paths.h"
+#include "base/process.h"
+#include "base/thread_pool.h"
+#include "ui/application.h"
+#include "ui/clipboard.h"
+#include "ui/color_id.h"
+#include "ui/icon.h"
+#include "ui/keys.h"
+#include "ui/label.h"
+#include "ui/painter.h"
+#include "ui/popup_glass.h"
+#include "ui/status_item.h"
+#include "ui/text_field.h"
+#include "ui/theme.h"
+
+namespace cutefish::spotlight {
+namespace {
+
+class PanelView;
+class QueryField;
+
+} // namespace
+
+struct Controller::State {
+    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    std::unique_ptr<ui::StatusItem> status;
+    std::unique_ptr<ui::Window> window;
+    PanelView *panel = nullptr;
+    QueryField *field = nullptr;
+    std::vector<SpotlightEntry> catalog;
+    std::vector<SpotlightFile> files;
+    std::vector<SpotlightResult> results;
+    int selected = -1;
+    bool haveFiles = false;
+    bool seenActive = false;
+    bool blockClose = false;
+    bool started = false;
+    std::chrono::steady_clock::time_point walkedAt{};
+    std::chrono::steady_clock::time_point closedAt{};
+    base::Job walkJob;
+    base::Subscription appsChanged;
+    base::Subscription languageChanged;
+
+    ~State() { *alive = false; }
+
+    void start();
+    void toggle();
+    void show();
+    void hide();
+    void closeSoon();
+    void handleActive();
+    void rebuildCatalog();
+    void refreshFiles(bool force);
+    void applyQuery();
+    bool handleKey(const ui::KeyEvent &event);
+    void moveSelection(int delta);
+    void activateIndex(int index);
+    void launch(const SpotlightEntry &entry);
+    ui::RectF workArea() const;
+    double panelWidth() const;
+    ui::SizeF panelSize() const;
+    ui::PlacementAnchor placement(ui::SizeF size) const;
+    void resizePanel();
+};
+
+namespace {
+
+struct SettingModule {
+    const char *id;
+    const char *title;
+};
+
+constexpr SettingModule kSettings[] = {
+    {"wlan", "WLAN"},
+    {"bluetooth", "Bluetooth"},
+    {"sound", "Sound"},
+    {"battery", "Battery"},
+    {"vpn", "VPN"},
+    {"about", "About"},
+    {"appearance", "Appearance"},
+    {"display", "Display"},
+    {"dock", "Dock"},
+    {"menubar", "Menu Bar"},
+    {"wallpaper", "Wallpaper"},
+    {"keyboard", "Keyboard"},
+    {"mouse", "Mouse"},
+    {"touchpad", "Touchpad"},
+    {"language", "Language"},
+    {"datetime", "Date and Time"},
+    {"power", "Power"},
+    {"network", "Network"},
+    {"notifications", "Notifications"},
+    {"accounts", "Accounts"},
+    {"defaultapps", "Default Applications"},
+    {"shortcuts", "Shortcuts"},
+    {"general", "General"},
+};
+
+std::string kindLabel(const SpotlightEntry &entry)
+{
+    switch (entry.kind) {
+    case SpotlightKind::Application:
+    case SpotlightKind::BundleApp:
+        return i18n::tr("Application");
+    case SpotlightKind::Settings:
+        return i18n::tr("Settings");
+    case SpotlightKind::File:
+        return entry.directory ? i18n::tr("Folder") : i18n::tr("File");
+    case SpotlightKind::Calculator:
+        return i18n::tr("Calculation");
+    case SpotlightKind::Converter:
+        return i18n::tr("Conversion");
+    }
+    return {};
+}
+
+std::string joined(const std::vector<std::string> &parts)
+{
+    std::string text;
+    for (const std::string &part : parts) {
+        if (part.empty())
+            continue;
+        if (!text.empty())
+            text.push_back(' ');
+        text += part;
+    }
+    return text;
+}
+
+class QueryField : public ui::TextField
+{
+public:
+    using TextField::TextField;
+
+    std::function<bool(const ui::KeyEvent &)> onCommandKey;
+
+protected:
+    bool keyPress(const ui::KeyEvent &event) override
+    {
+        const uint32_t key = event.key;
+        if (key == ui::key::Up || key == ui::key::Down || key == ui::key::Escape || key == ui::key::Return
+            || key == ui::key::KeypadEnter) {
+            if (onCommandKey && onCommandKey(event))
+                return true;
+        }
+        return ui::TextField::keyPress(event);
+    }
+};
+
+class ResultRow : public ui::View
+{
+public:
+    ResultRow(const SpotlightEntry &entry, int index)
+        : m_index(index)
+    {
+        setTracksHover(true);
+        const std::string icon = entry.icon.empty() ? std::string("application-x-executable") : entry.icon;
+        m_icon = addChild<ui::ThemeIcon>(icon, 22);
+        m_title = addChild<ui::Label>(entry.title);
+        m_title->setElide(ui::Label::Elide::Right);
+        m_title->setVerticallyCentered(true);
+        m_detail = addChild<ui::Label>(entry.detail);
+        m_detail->setElide(ui::Label::Elide::Right);
+        m_detail->setVerticallyCentered(true);
+        const ui::Theme &theme = ui::Theme::current();
+        m_title->setFontFamily(theme.fontFamily);
+        m_detail->setFontFamily(theme.fontFamily);
+        m_detail->setFontSize(theme.smallFontSize());
+        m_detail->setColor(ui::ColorRecipe(ui::ColorId::DisabledText));
+    }
+
+    int index() const { return m_index; }
+
+    void setSelected(bool selected)
+    {
+        if (m_selected == selected)
+            return;
+        m_selected = selected;
+        requestPaint();
+    }
+
+    std::function<void(int)> onActivate;
+
+    bool acceptsPointer() const override { return true; }
+
+protected:
+    void layout() override
+    {
+        const ui::RectF rect = localRect();
+        const double icon = 22;
+        m_icon->setGeometry({10, (rect.height - icon) / 2, icon, icon});
+        const double textX = 42;
+        const double textW = std::max(0.0, rect.width - textX - 12);
+        if (m_detail->text().empty()) {
+            m_detail->setVisible(false);
+            m_title->setGeometry({textX, 0, textW, rect.height});
+            return;
+        }
+        m_detail->setVisible(true);
+        m_title->setGeometry({textX, 4, textW, 20});
+        m_detail->setGeometry({textX, 22, textW, 16});
+    }
+
+    void paint(ui::Painter &painter) override
+    {
+        if (!m_selected && !isHovered())
+            return;
+        const ui::Theme &theme = ui::Theme::current();
+        const ui::Color fill = m_selected ? theme.highlight.withAlpha(0.28) : theme.text.withAlpha(0.08);
+        painter.fillRoundedRect(localRect(), 8, fill, ui::Corners::Continuous);
+    }
+
+    void pointerPress(const ui::PointerEvent &event) override
+    {
+        if (event.button == ui::MouseButton::Left && onActivate)
+            onActivate(m_index);
+    }
+
+    void hoverChanged() override { requestPaint(); }
+
+private:
+    ui::ThemeIcon *m_icon = nullptr;
+    ui::Label *m_title = nullptr;
+    ui::Label *m_detail = nullptr;
+    int m_index = 0;
+    bool m_selected = false;
+};
+
+class MenuButton : public ui::View
+{
+public:
+    explicit MenuButton(ui::StatusItem *item)
+        : m_item(item)
+        , m_icon(addChild<ui::Icon>("search", 16))
+    {
+        setToolTip(i18n::tr("Spotlight"));
+        tint();
+    }
+
+    std::function<void()> onPressed;
+
+    void tint() { m_icon->setColor(ui::ColorRecipe(m_item->foregroundColor())); }
+
+    bool acceptsPointer() const override { return true; }
+
+protected:
+    void layout() override
+    {
+        const ui::RectF rect = localRect();
+        const double size = 16;
+        m_icon->setGeometry({(rect.width - size) / 2, (rect.height - size) / 2, size, size});
+    }
+
+    void pointerPress(const ui::PointerEvent &event) override
+    {
+        if (event.button == ui::MouseButton::Left && onPressed)
+            onPressed();
+    }
+
+private:
+    ui::StatusItem *m_item = nullptr;
+    ui::Icon *m_icon = nullptr;
+};
+
+class PanelView : public ui::View
+{
+public:
+    explicit PanelView(Controller::State *state)
+        : m_state(state)
+    {
+        m_field = addChild<QueryField>();
+        m_field->setPlaceholder(i18n::tr("Search applications, settings and files"));
+        m_field->setFrameVisible(false);
+        m_field->setFontSize(18);
+        m_field->setSelectByMouse(true);
+        m_field->setTextMargins(4, 8);
+        const ui::Theme &theme = ui::Theme::current();
+        m_field->setFontFamily(theme.fontFamily);
+        m_field->onCommandKey = [state](const ui::KeyEvent &event) { return state->handleKey(event); };
+        m_field->onTextChanged = [state] { state->applyQuery(); };
+        m_empty = addChild<ui::Label>(i18n::tr("No results"));
+        m_empty->setVisible(false);
+        m_empty->setElide(ui::Label::Elide::Right);
+        m_empty->setVerticallyCentered(true);
+        m_empty->setFontFamily(theme.fontFamily);
+        m_empty->setColor(ui::ColorRecipe(ui::ColorId::DisabledText));
+    }
+
+    QueryField *field() const { return m_field; }
+
+    void setWindow(ui::Window *window) { m_window = window; }
+
+    void setEmptyText(const std::string &text) { m_empty->setText(text); }
+
+    void setEmptyVisible(bool visible) { m_empty->setVisible(visible); }
+
+    void setResults(const std::vector<SpotlightResult> &results, int selected)
+    {
+        for (ResultRow *row : m_rows)
+            takeChild(row);
+        m_rows.clear();
+        int index = 0;
+        for (const SpotlightResult &result : results) {
+            SpotlightEntry shown = result.entry;
+            if (shown.detail.empty())
+                shown.detail = kindLabel(shown);
+            ResultRow *row = addChild<ResultRow>(shown, index);
+            row->setSelected(index == selected);
+            row->onActivate = [this](int chosen) { m_state->activateIndex(chosen); };
+            m_rows.push_back(row);
+            ++index;
+        }
+        requestLayout();
+    }
+
+    void setSelected(int selected)
+    {
+        for (ResultRow *row : m_rows)
+            row->setSelected(row->index() == selected);
+    }
+
+protected:
+    void layout() override
+    {
+        const double width = localRect().width;
+        m_field->setGeometry({12, 10, std::max(0.0, width - 24), 36});
+        double y = 54;
+        m_empty->setGeometry({16, y, std::max(0.0, width - 32), 36});
+        for (ResultRow *row : m_rows) {
+            row->setGeometry({6, y, std::max(0.0, width - 12), 44});
+            y += 44;
+        }
+    }
+
+    void paint(ui::Painter &painter) override
+    {
+        const bool glass = m_window && m_glass.update(*m_window);
+        if (glass)
+            return;
+        const ui::Theme &theme = ui::Theme::current();
+        painter.fillRoundedRect(localRect(), theme.windowRadius, theme.background.withAlpha(0.94),
+                               ui::Corners::Continuous);
+    }
+
+private:
+    Controller::State *m_state = nullptr;
+    QueryField *m_field = nullptr;
+    ui::Label *m_empty = nullptr;
+    std::vector<ResultRow *> m_rows;
+    ui::Window *m_window = nullptr;
+    ui::PopupGlass m_glass;
+};
+
+} // namespace
+
+void Controller::State::start()
+{
+    if (started)
+        return;
+    started = true;
+    rebuildCatalog();
+    refreshFiles(true);
+    appsChanged = base::ApplicationRegistry::instance().changed.connect([this] {
+        rebuildCatalog();
+        if (window)
+            applyQuery();
+    });
+    languageChanged = ui::Application::instance()->languageChanged.connect([this] {
+        rebuildCatalog();
+        if (field)
+            field->setPlaceholder(i18n::tr("Search applications, settings and files"));
+        if (panel)
+            panel->setEmptyText(i18n::tr("No results"));
+        if (window)
+            applyQuery();
+    });
+    if (!ui::StatusItem::isSupported())
+        return;
+    status = std::make_unique<ui::StatusItem>();
+    status->setIdentifier("cutefish-spotlight");
+    status->setWidth(28);
+    auto button = std::make_unique<MenuButton>(status.get());
+    MenuButton *menuButton = button.get();
+    menuButton->onPressed = [this] {
+        const auto now = std::chrono::steady_clock::now();
+        if (!window && now - closedAt < std::chrono::milliseconds(200))
+            return;
+        blockClose = true;
+        toggle();
+        ui::Application::instance()->loop().post([this] { blockClose = false; });
+    };
+    status->setContentView(std::move(button));
+    status->onAppearanceChanged = [menuButton] { menuButton->tint(); };
+    status->show();
+}
+
+void Controller::State::toggle()
+{
+    if (window)
+        closeSoon();
+    else
+        show();
+}
+
+void Controller::State::show()
+{
+    if (window) {
+        window->activate();
+        if (field)
+            field->setFocus();
+        return;
+    }
+    refreshFiles(false);
+    if (catalog.empty())
+        rebuildCatalog();
+    results = spotlightQuery(catalog, files, {});
+    selected = results.empty() ? -1 : 0;
+
+    auto created = std::make_unique<ui::Window>();
+    created->setTitle(i18n::tr("Spotlight"));
+    created->setLevel(ui::WindowLevel::AboveDock);
+    created->setSkipTaskbar(true);
+    created->setUserResizable(false);
+    created->setBackgroundColor(ui::ColorRecipe(ui::Color{0, 0, 0, 0}));
+    ui::PopupGlass::prepare(*created);
+    created->setBackgroundGlass(ui::popupGlass(ui::Theme::current().darkMode));
+
+    auto view = std::make_unique<PanelView>(this);
+    panel = view.get();
+    field = panel->field();
+    panel->setWindow(created.get());
+    panel->setResults(results, selected);
+    panel->setEmptyVisible(false);
+    created->setContentView(std::move(view));
+
+    const ui::SizeF size = panelSize();
+    created->setMinimumSize(size);
+    created->setMaximumSize(size);
+    created->resize(size);
+    created->setPlacementAnchor(placement(size));
+    created->onCloseRequested = [this] { closeSoon(); };
+    created->onActiveChanged = [this] { handleActive(); };
+    window = std::move(created);
+    window->show();
+    seenActive = false;
+    if (field)
+        field->setFocus();
+    if (status)
+        status->setHighlighted(true);
+}
+
+void Controller::State::hide()
+{
+    if (!window)
+        return;
+    window->onCloseRequested = nullptr;
+    window->onActiveChanged = nullptr;
+    window.reset();
+    panel = nullptr;
+    field = nullptr;
+    seenActive = false;
+    closedAt = std::chrono::steady_clock::now();
+    if (status)
+        status->setHighlighted(false);
+}
+
+void Controller::State::closeSoon()
+{
+    if (!window)
+        return;
+    ui::Window *current = window.get();
+    ui::Application::instance()->loop().post([this, current] {
+        if (window.get() == current)
+            hide();
+    });
+}
+
+void Controller::State::handleActive()
+{
+    if (!window)
+        return;
+    if (window->isActive()) {
+        seenActive = true;
+        return;
+    }
+    if (!seenActive || blockClose)
+        return;
+    ui::Window *current = window.get();
+    ui::Application::instance()->loop().post([this, current] {
+        if (blockClose || window.get() != current)
+            return;
+        if (!window->isActive())
+            hide();
+    });
+}
+
+void Controller::State::rebuildCatalog()
+{
+    catalog.clear();
+    const base::ApplicationRegistry &registry = base::ApplicationRegistry::instance();
+    for (const std::shared_ptr<const base::DesktopEntry> &app : registry.applications()) {
+        if (!app || app->id == "cutefish-spotlight" || !app->shouldShow())
+            continue;
+        SpotlightEntry entry;
+        entry.title = app->name;
+        entry.keywords = joined(app->keywords);
+        if (!app->genericName.empty()) {
+            if (!entry.keywords.empty())
+                entry.keywords.push_back(' ');
+            entry.keywords += app->genericName;
+        }
+        if (!app->comment.empty()) {
+            if (!entry.keywords.empty())
+                entry.keywords.push_back(' ');
+            entry.keywords += app->comment;
+        }
+        entry.icon = app->icon.empty() ? "application-x-executable" : app->icon;
+        entry.detail = app->genericName == app->name ? std::string() : app->genericName;
+        if (entry.detail.empty())
+            entry.detail = app->comment == app->name ? std::string() : app->comment;
+        if (app->bundle) {
+            entry.kind = SpotlightKind::BundleApp;
+            entry.action = SpotlightAction::OpenBundle;
+            entry.target = app->path;
+        } else {
+            entry.kind = SpotlightKind::Application;
+            entry.action = SpotlightAction::LaunchDesktop;
+            entry.target = app->id;
+        }
+        catalog.push_back(std::move(entry));
+    }
+
+    const std::filesystem::path home = base::paths::home();
+    const std::vector<std::string> bundles = discoverBundles({home / "Applications", "/Applications"});
+    for (const std::string &path : bundles) {
+        const bool listed = std::any_of(catalog.begin(), catalog.end(), [&](const SpotlightEntry &entry) {
+            return entry.target == path;
+        });
+        if (listed)
+            continue;
+        SpotlightEntry entry;
+        std::filesystem::path file(path);
+        std::string title = file.stem().string();
+        if (title.empty())
+            title = file.filename().string();
+        entry.title = std::move(title);
+        entry.icon = "application-x-executable";
+        entry.kind = SpotlightKind::BundleApp;
+        entry.action = SpotlightAction::OpenBundle;
+        entry.target = path;
+        catalog.push_back(std::move(entry));
+    }
+
+    for (const SettingModule &module : kSettings) {
+        SpotlightEntry entry;
+        entry.title = i18n::tr(module.title);
+        entry.keywords = std::string(module.title) + " " + module.id;
+        entry.icon = "preferences-system";
+        entry.kind = SpotlightKind::Settings;
+        entry.action = SpotlightAction::OpenSettings;
+        entry.target = module.id;
+        catalog.push_back(std::move(entry));
+    }
+}
+
+void Controller::State::refreshFiles(bool force)
+{
+    if (walkJob.isPending())
+        return;
+    const auto now = std::chrono::steady_clock::now();
+    if (!force && haveFiles && now - walkedAt < std::chrono::seconds(60))
+        return;
+    const std::filesystem::path home = base::paths::home();
+    std::shared_ptr<bool> stillAlive = alive;
+    walkJob = base::runInThread([home] { return walkHome(home); },
+                               [this, stillAlive](std::vector<SpotlightFile> found) {
+                                   if (!*stillAlive)
+                                       return;
+                                   files = std::move(found);
+                                   haveFiles = true;
+                                   walkedAt = std::chrono::steady_clock::now();
+                                   if (window)
+                                       applyQuery();
+                               });
+}
+
+void Controller::State::applyQuery()
+{
+    const std::string query = field ? field->text() : std::string();
+    results = spotlightQuery(catalog, files, query);
+    selected = results.empty() ? -1 : 0;
+    if (!panel)
+        return;
+    panel->setResults(results, selected);
+    panel->setEmptyVisible(results.empty() && !query.empty());
+    resizePanel();
+}
+
+bool Controller::State::handleKey(const ui::KeyEvent &event)
+{
+    if (event.key == ui::key::Escape) {
+        closeSoon();
+        return true;
+    }
+    if (event.key == ui::key::Up) {
+        moveSelection(-1);
+        return true;
+    }
+    if (event.key == ui::key::Down) {
+        moveSelection(1);
+        return true;
+    }
+    if (event.key == ui::key::Return || event.key == ui::key::KeypadEnter) {
+        activateIndex(selected);
+        return true;
+    }
+    return false;
+}
+
+void Controller::State::moveSelection(int delta)
+{
+    if (results.empty())
+        return;
+    const int last = int(results.size()) - 1;
+    if (selected < 0)
+        selected = 0;
+    selected = std::clamp(selected + delta, 0, last);
+    if (panel)
+        panel->setSelected(selected);
+}
+
+void Controller::State::activateIndex(int index)
+{
+    if (index < 0 || index >= int(results.size()))
+        return;
+    selected = index;
+    launch(results[size_t(index)].entry);
+    closeSoon();
+}
+
+void Controller::State::launch(const SpotlightEntry &entry)
+{
+    switch (entry.action) {
+    case SpotlightAction::CopyText:
+        ui::Clipboard::setText(entry.target);
+        return;
+    case SpotlightAction::OpenSettings:
+        if (base::Process::startDetached("cutefish-settings", {"-m", entry.target}) < 0)
+            std::fprintf(stderr, "cutefish-spotlight: could not open settings\n");
+        return;
+    case SpotlightAction::OpenPath:
+    case SpotlightAction::OpenBundle:
+        if (base::Process::startDetached("xdg-open", {entry.target}) < 0)
+            std::fprintf(stderr, "cutefish-spotlight: could not open %s\n", entry.target.c_str());
+        return;
+    case SpotlightAction::LaunchDesktop:
+        break;
+    }
+    const std::shared_ptr<const base::DesktopEntry> desktop = base::ApplicationRegistry::instance().byId(entry.target);
+    if (!desktop) {
+        std::fprintf(stderr, "cutefish-spotlight: unknown application %s\n", entry.target.c_str());
+        return;
+    }
+    const std::vector<std::string> argv = desktop->command();
+    if (argv.empty()) {
+        std::fprintf(stderr, "cutefish-spotlight: %s has no command\n", entry.target.c_str());
+        return;
+    }
+    const std::vector<std::string> args(argv.begin() + 1, argv.end());
+    if (base::Process::startDetached(argv.front(), args, desktop->workingDirectory) < 0)
+        std::fprintf(stderr, "cutefish-spotlight: could not start %s\n", argv.front().c_str());
+}
+
+ui::RectF Controller::State::workArea() const
+{
+    ui::RectF area{0, 80, 1280, 800};
+    const std::vector<ui::Application::Screen> screens = ui::Application::instance()->screens();
+    const ui::Application::Screen *screen = nullptr;
+    for (const ui::Application::Screen &item : screens) {
+        if (item.primary)
+            screen = &item;
+    }
+    if (!screen && !screens.empty())
+        screen = &screens.front();
+    if (screen && (screen->workArea.width > 0 || screen->geometry.width > 0))
+        area = screen->workArea.width > 0 ? screen->workArea : screen->geometry;
+    return area;
+}
+
+double Controller::State::panelWidth() const
+{
+    return std::min(620.0, std::max(320.0, workArea().width - 24));
+}
+
+ui::SizeF Controller::State::panelSize() const
+{
+    const bool typed = field && !field->text().empty();
+    double height = 64;
+    if (results.empty() && typed)
+        height += 40;
+    else
+        height += double(results.size()) * 44;
+    return {panelWidth(), height};
+}
+
+ui::PlacementAnchor Controller::State::placement(ui::SizeF size) const
+{
+    const ui::RectF area = workArea();
+    const double width = size.width > 0 ? size.width : panelWidth();
+    const double height = size.height;
+    const double y = area.y + std::max(0.0, (std::max(height, area.height / 3) - height) / 2);
+    const double x = area.x + (area.width - width) / 2;
+    ui::PlacementAnchor anchor;
+    anchor.rect = {x, y, width, 1};
+    anchor.anchor = ui::PopupAnchor::TopLeft;
+    anchor.gravity = ui::PopupAnchor::TopLeft;
+    return anchor;
+}
+
+void Controller::State::resizePanel()
+{
+    if (!window)
+        return;
+    const ui::SizeF size = panelSize();
+    window->setMinimumSize({1, 1});
+    window->setMaximumSize({10000, 10000});
+    window->resize(size);
+    window->setMinimumSize(size);
+    window->setMaximumSize(size);
+}
+
+Controller::Controller()
+    : m_state(std::make_unique<State>())
+{
+}
+
+Controller::~Controller() = default;
+
+void Controller::start()
+{
+    m_state->start();
+}
+
+void Controller::toggle()
+{
+    m_state->toggle();
+}
+
+void Controller::show()
+{
+    m_state->show();
+}
+
+} // namespace cutefish::spotlight

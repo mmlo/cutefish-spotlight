@@ -1,0 +1,7 @@
+cutefish-spotlight (1.0.0) unstable; urgency=medium
+
+  * Search applications, settings and files from the Cutefish menu bar.
+  * Answer calculations and unit conversions.
+  * Register Super+Space when the session offers command shortcuts.
+
+ -- mmlo <https://github.com/mmlo>  Sun, 13 Dec 2026 18:00:00 +0000

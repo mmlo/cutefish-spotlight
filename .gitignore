@@ -1,0 +1,12 @@
+build/
+obj-*/
+debian/.debhelper/
+debian/files
+debian/*.substvars
+debian/*.debhelper.log
+debian/debhelper-build-stamp
+debian/cutefish-spotlight/
+*.deb
+*.buildinfo
+*.changes
+*.ddeb

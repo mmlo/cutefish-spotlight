@@ -1,0 +1,112 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: cutefish-spotlight 1.0.0\n"
+"Report-Msgid-Bugs-To: https://github.com/mmlo/cutefish-spotlight\n"
+"POT-Creation-Date: 2026-12-13 18:00+0000\n"
+"PO-Revision-Date: 2026-12-13 18:00+0000\n"
+"Last-Translator: mmlo <https://github.com/mmlo>\n"
+"Language-Team: Portuguese (Brazil)\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Cutefish Spotlight"
+msgstr "Spotlight do Cutefish"
+
+msgid "Spotlight"
+msgstr "Spotlight"
+
+msgid "Search applications, settings and files"
+msgstr "Pesquise aplicativos, ajustes e arquivos"
+
+msgid "Application"
+msgstr "Aplicativo"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Folder"
+msgstr "Pasta"
+
+msgid "File"
+msgstr "Arquivo"
+
+msgid "Calculation"
+msgstr "Cálculo"
+
+msgid "Conversion"
+msgstr "Conversão"
+
+msgid "No results"
+msgstr "Nenhum resultado"
+
+msgid "WLAN"
+msgstr "WLAN"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Sound"
+msgstr "Som"
+
+msgid "Battery"
+msgstr "Bateria"
+
+msgid "VPN"
+msgstr "VPN"
+
+msgid "About"
+msgstr "Sobre"
+
+msgid "Appearance"
+msgstr "Aparência"
+
+msgid "Display"
+msgstr "Tela"
+
+msgid "Dock"
+msgstr "Dock"
+
+msgid "Menu Bar"
+msgstr "Barra de menus"
+
+msgid "Wallpaper"
+msgstr "Papel de parede"
+
+msgid "Keyboard"
+msgstr "Teclado"
+
+msgid "Mouse"
+msgstr "Mouse"
+
+msgid "Touchpad"
+msgstr "Touchpad"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Date and Time"
+msgstr "Data e hora"
+
+msgid "Power"
+msgstr "Energia"
+
+msgid "Network"
+msgstr "Rede"
+
+msgid "Notifications"
+msgstr "Notificações"
+
+msgid "Accounts"
+msgstr "Contas"
+
+msgid "Default Applications"
+msgstr "Aplicativos padrão"
+
+msgid "Shortcuts"
+msgstr "Atalhos"
+
+msgid "General"
+msgstr "Geral"

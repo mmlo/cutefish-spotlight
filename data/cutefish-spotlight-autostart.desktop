@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Cutefish Spotlight
+Comment=Search applications, settings and files
+Exec=cutefish-spotlight
+Icon=cutefish-spotlight
+Terminal=false
+NoDisplay=true
+OnlyShowIn=Cutefish;
+X-GNOME-Autostart-enabled=true

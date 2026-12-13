@@ -1,0 +1,26 @@
+Source: cutefish-spotlight
+Section: x11
+Priority: optional
+Maintainer: mmlo <https://github.com/mmlo>
+Build-Depends:
+ cmake,
+ debhelper-compat (= 13),
+ cutefish-toolkit,
+ gettext,
+ pkg-config,
+Standards-Version: 4.7.0
+Homepage: https://github.com/mmlo/cutefish-spotlight
+Rules-Requires-Root: no
+
+Package: cutefish-spotlight
+Architecture: any
+Depends:
+ cutefish-toolkit,
+ cutefish-settings,
+ xdg-utils,
+ ${misc:Depends},
+ ${shlibs:Depends},
+Description: Search the Cutefish desktop
+ Spotlight searches applications, settings and files from the menu bar
+ and answers calculations and unit conversions. Super+Space opens it when
+ the session can store a command shortcut.
