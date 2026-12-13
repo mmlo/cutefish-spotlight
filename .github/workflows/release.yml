@@ -104,6 +104,7 @@ jobs:
       - name: Build the Arch package
         run: |
           set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           pacman -S --noconfirm --needed xdg-utils
           printf '%s\n' 'OPTIONS+=(!debug)' > /etc/makepkg.conf.d/no-debug.conf
           version="${{ needs.prepare.outputs.version }}"
