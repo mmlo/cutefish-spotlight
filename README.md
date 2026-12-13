@@ -2,7 +2,7 @@
 
 Search applications, settings and files on Cutefish. Type a sum and it answers. Type a unit conversion and it answers that too. Type a site and it opens in the browser.
 
-The panel is a frosted card, centered on the screen. A click on the menu-bar icon opens and closes it. The first launch stays hidden and adds itself to the menu bar. After that, `--toggle` or a second launch shows the panel.
+The panel is a frosted card, centered on the screen. A magnifying glass sits beside the field, and each result shows an icon, a name and a short line under it. A click on the menu-bar icon opens and closes it. The first launch stays hidden and adds itself to the menu bar. After that, `--toggle` or a second launch shows the panel.
 
 ![Spotlight open](docs/spotlight.png)
 

@@ -137,9 +137,28 @@ std::string kindLabel(const SpotlightEntry &entry)
 }
 
 // The macOS Spotlight card: a wide, centred slab of frosted material, not a
-// clear window. The compositor blur sits behind this fill.
+// clear window. The compositor blur sits behind this fill. The interior
+// matches the desktop Spotlight: an 18px magnifier, a 22px field, a hairline,
+// then 50px rows with a 26px icon.
 constexpr double kPanelRadius = 20;
 constexpr double kPanelMaxWidth = 680;
+constexpr double kHeaderTop = 16;
+constexpr double kFieldHeight = 41;
+constexpr double kHeaderBottom = 8;
+constexpr double kSideInset = 16;
+constexpr double kSearchIconSize = 18;
+constexpr double kSearchGap = 10;
+constexpr double kLineLead = 2;
+constexpr double kLineTrail = 8;
+constexpr double kListInset = 6;
+constexpr double kListBottom = 10;
+constexpr double kRowHeight = 50;
+constexpr double kEmptyBand = 42;
+
+double rowsOrigin()
+{
+    return kHeaderTop + kFieldHeight + kHeaderBottom + kLineLead + 1 + kLineTrail;
+}
 
 ui::GlassMaterial spotlightMaterial(bool dark)
 {
@@ -214,7 +233,7 @@ public:
     {
         setTracksHover(true);
         const std::string icon = entry.icon.empty() ? std::string("application-x-executable") : entry.icon;
-        m_icon = addChild<ui::ThemeIcon>(icon, 22);
+        m_icon = addChild<ui::ThemeIcon>(icon, 26);
         m_title = addChild<ui::Label>(entry.title);
         m_title->setElide(ui::Label::Elide::Right);
         m_title->setVerticallyCentered(true);
@@ -223,8 +242,10 @@ public:
         m_detail->setVerticallyCentered(true);
         const ui::Theme &theme = ui::Theme::current();
         m_title->setFontFamily(theme.fontFamily);
+        m_title->setFontSize(14);
+        m_title->setWeight(600);
         m_detail->setFontFamily(theme.fontFamily);
-        m_detail->setFontSize(theme.smallFontSize());
+        m_detail->setFontSize(12);
         m_detail->setColor(ui::ColorRecipe(ui::ColorId::DisabledText));
     }
 
@@ -246,9 +267,9 @@ protected:
     void layout() override
     {
         const ui::RectF rect = localRect();
-        const double icon = 22;
+        const double icon = 26;
         m_icon->setGeometry({10, (rect.height - icon) / 2, icon, icon});
-        const double textX = 42;
+        const double textX = 48;
         const double textW = std::max(0.0, rect.width - textX - 12);
         if (m_detail->text().empty()) {
             m_detail->setVisible(false);
@@ -256,8 +277,11 @@ protected:
             return;
         }
         m_detail->setVisible(true);
-        m_title->setGeometry({textX, 4, textW, 20});
-        m_detail->setGeometry({textX, 22, textW, 16});
+        const double titleH = 18;
+        const double detailH = 16;
+        const double top = std::max(0.0, (rect.height - (titleH + 1 + detailH)) / 2);
+        m_title->setGeometry({textX, top, textW, titleH});
+        m_detail->setGeometry({textX, top + titleH + 1, textW, detailH});
     }
 
     void paint(ui::Painter &painter) override
@@ -328,12 +352,14 @@ public:
     explicit PanelView(Controller::State *state)
         : m_state(state)
     {
+        m_search = addChild<ui::Icon>("search", kSearchIconSize);
+        m_search->setColor(ui::ColorRecipe(ui::ColorId::DisabledText));
         m_field = addChild<QueryField>();
         m_field->setPlaceholder(i18n::tr("Search applications, settings and files"));
         m_field->setFrameVisible(false);
-        m_field->setFontSize(20);
+        m_field->setFontSize(22);
         m_field->setSelectByMouse(true);
-        m_field->setTextMargins(4, 8);
+        m_field->setTextMargins(2, 0);
         const ui::Theme &theme = ui::Theme::current();
         m_field->setFontFamily(theme.fontFamily);
         m_field->onCommandKey = [state](const ui::KeyEvent &event) { return state->handleKey(event); };
@@ -343,6 +369,7 @@ public:
         m_empty->setElide(ui::Label::Elide::Right);
         m_empty->setVerticallyCentered(true);
         m_empty->setFontFamily(theme.fontFamily);
+        m_empty->setFontSize(13);
         m_empty->setColor(ui::ColorRecipe(ui::ColorId::DisabledText));
     }
 
@@ -381,12 +408,16 @@ protected:
     void layout() override
     {
         const double width = localRect().width;
-        m_field->setGeometry({18, 14, std::max(0.0, width - 36), 40});
-        double y = 68;
-        m_empty->setGeometry({20, y, std::max(0.0, width - 40), 36});
+        const double iconY = kHeaderTop + (kFieldHeight - kSearchIconSize) / 2;
+        m_search->setGeometry({kSideInset, iconY, kSearchIconSize, kSearchIconSize});
+        const double fieldX = kSideInset + kSearchIconSize + kSearchGap;
+        m_field->setGeometry({fieldX, kHeaderTop, std::max(0.0, width - fieldX - kSideInset), kFieldHeight});
+        const double y0 = rowsOrigin();
+        m_empty->setGeometry({20, y0 + 4, std::max(0.0, width - 40), std::max(0.0, kEmptyBand - 20)});
+        double y = y0;
         for (ResultRow *row : m_rows) {
-            row->setGeometry({8, y, std::max(0.0, width - 16), 46});
-            y += 46;
+            row->setGeometry({kListInset, y, std::max(0.0, width - 2 * kListInset), kRowHeight});
+            y += kRowHeight;
         }
     }
 
@@ -396,11 +427,13 @@ protected:
         const ui::RectF rect = localRect();
         painter.fillRoundedRect(rect, kPanelRadius, panelFill(theme.darkMode), ui::Corners::Continuous);
         const ui::Color line = theme.darkMode ? ui::Color{255, 255, 255, 32} : ui::Color{0, 0, 0, 28};
-        painter.drawHorizontalLine(18, 60, std::max(0.0, rect.width - 36), line, 1);
+        const double lineY = kHeaderTop + kFieldHeight + kHeaderBottom + kLineLead;
+        painter.drawHorizontalLine(kSideInset, lineY, std::max(0.0, rect.width - 2 * kSideInset), line, 1);
     }
 
 private:
     Controller::State *m_state = nullptr;
+    ui::Icon *m_search = nullptr;
     QueryField *m_field = nullptr;
     ui::Label *m_empty = nullptr;
     std::vector<ResultRow *> m_rows;
@@ -805,11 +838,11 @@ double Controller::State::panelWidth() const
 ui::SizeF Controller::State::panelSize() const
 {
     const bool typed = field && !field->text().empty();
-    double height = 78;
+    double height = rowsOrigin();
     if (results.empty() && typed)
-        height += 40;
+        height += kEmptyBand;
     else
-        height += double(results.size()) * 46;
+        height += kListBottom + double(results.size()) * kRowHeight;
     return {panelWidth(), height};
 }
 
